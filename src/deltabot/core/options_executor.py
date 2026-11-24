@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from pathlib import Path
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -29,6 +30,7 @@ from ..config import Settings
 from ..enums import OptionType, Side, SignalDir
 from ..exchange.rest_client import DeltaRestError, RestClient
 from ..logging_setup import get_logger
+from . import position_state
 
 log = get_logger(__name__)
 
@@ -56,6 +58,7 @@ class OptionsExecutor:
         self._side = side  # "buy"/"sell" overrides settings.option_side for this leg only
         # Tracked open position (cleared on close / reconcile-flat).
         self._product_id: int | None = None
+        self._claimed: str | None = None     # symbol claimed during the last selection (shared-account mode)
         self._size: int = 0
         self._option_type: OptionType | None = None
         self._symbol: str | None = None  # human-readable contract, e.g. C-BTC-61400-250626
@@ -128,11 +131,24 @@ class OptionsExecutor:
 
     def clear(self) -> None:
         """Forget any tracked position (used when the exchange shows flat)."""
+        self._release_claim(self._symbol)
         self._product_id = None
         self._size = 0
         self._option_type = None
         self._symbol = None
         self._strike = None
+
+    def _claims_dir(self) -> str | None:
+        """Claims are only used on a shared account (sibling files configured) with a real executor."""
+        s = self._settings
+        if not s.sibling_state_files or not s.state_file or s.paper_mode:
+            return None
+        return str(Path(s.state_file).parent / "claims")
+
+    def _release_claim(self, symbol: str | None) -> None:
+        claims = self._claims_dir()
+        if claims and symbol:
+            position_state.release_symbol(claims, symbol, self._settings.state_file)
 
     async def select_by_premium(
         self, signal_dir: int, target_premium: float
@@ -162,7 +178,30 @@ class OptionsExecutor:
             log.warning("No option contracts with mark_price — cannot select by premium")
             return None
 
-        best = min(candidates, key=lambda c: abs(c["mark_price"] - target_premium))
+        # Shared-account rules (all off unless configured): never pick a contract another bot on this
+        # account already sells, keep the premium inside [min, max], and claim the pick atomically so two bots
+        # firing at the same moment cannot both take it.
+        sib = position_state.sibling_symbols(self._settings.sibling_state_files)
+        if sib:
+            candidates = [c for c in candidates if c["symbol"] not in sib]
+        lo, hi = self._settings.option_premium_min, self._settings.option_premium_max
+        if hi > 0:
+            candidates = [c for c in candidates if lo <= c["mark_price"] <= hi]
+        if not candidates:
+            log.warning("No eligible contract (premium band / sibling-held)",
+                        extra={"extra": {"band": [lo, hi], "sibling_symbols": sorted(sib)}})
+            return None
+        ordered = sorted(candidates, key=lambda c: abs(c["mark_price"] - target_premium))
+        claims = self._claims_dir()
+        best = None
+        for c in ordered:
+            if claims is None or position_state.claim_symbol(claims, c["symbol"], self._settings.state_file):
+                best = c
+                self._claimed = c["symbol"] if claims is not None else None
+                break
+        if best is None:
+            log.warning("Every eligible contract is claimed by another bot")
+            return None
         log.info(
             "Selected option by premium",
             extra={"extra": {
@@ -173,6 +212,21 @@ class OptionsExecutor:
         return best
 
     async def open_option_by_premium(
+        self, signal_dir: int, target_premium: float
+    ) -> tuple[float | None, str | None]:
+        """Sell-side entry (see :meth:`_open_option_by_premium_inner`); a symbol claimed during selection is
+        released again if the order fails or nothing is opened, so it never blocks a sibling."""
+        self._claimed = None
+        try:
+            res = await self._open_option_by_premium_inner(signal_dir, target_premium)
+        except BaseException:
+            self._release_claim(self._claimed)
+            raise
+        if res[0] is None:
+            self._release_claim(self._claimed)
+        return res
+
+    async def _open_option_by_premium_inner(
         self, signal_dir: int, target_premium: float
     ) -> tuple[float | None, str | None]:
         """Open a short option whose MARK PRICE is closest to ``target_premium``.
@@ -696,12 +750,14 @@ class OptionsExecutor:
                 raise
             log.warning("Options exit: position already gone on exchange — clearing tracked leg",
                         extra={"extra": {"product_id": product_id, "size": size}})
+            self._release_claim(self._symbol)
             self._product_id = None
             self._size = 0
             self._option_type = None
             return None
 
         # Clear state only AFTER the close has been accepted.
+        self._release_claim(self._symbol)
         self._product_id = None
         self._size = 0
         self._option_type = None

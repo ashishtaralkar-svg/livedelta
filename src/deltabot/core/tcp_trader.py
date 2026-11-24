@@ -480,7 +480,8 @@ class TCPEngine:
                 log.error("TCP reconcile: fetch failed",
                           extra={"extra": {"error": str(exc), "attempt": attempt}})
                 positions = []
-            longs = [p for p in positions if p["size"] > 0]
+            sib = position_state.sibling_symbols(self.settings.sibling_state_files)
+            longs = [p for p in positions if p["size"] > 0 and p.get("symbol") not in sib]
             if longs or not believe_owned:
                 break
             log.warning("TCP reconcile: expected a position but fetch is empty — retrying",

@@ -47,6 +47,7 @@ from ..logging_setup import get_logger
 from ..models import Candle
 from ..strategy.dcv2 import DCv2Strategy
 from . import position_state
+from .trading_window import in_weekend_blackout
 from .candle_aggregator import CandleAggregator
 from .options_executor import _LOT_DEFAULT, _LOT_SIZE, OptionsExecutor, OptionsMarginError, PaperExecutor
 
@@ -401,6 +402,13 @@ class DCv2Engine:
                 and not self.executor.has_open_position and not self._entries_blocked()):
             signal_dir = SignalDir.LONG.value if dec.buy_signal else SignalDir.SHORT.value
             await self._open_entry(signal_dir, dec.sl_level, candle.close, tag="ENTRY")
+            return
+        if (dec is not None and dec.has_entry and not self.executor.has_open_position
+                and in_weekend_blackout(datetime.now(_IST), self.settings)):
+            # Signal inside the weekend blackout: consume it untraded. Otherwise the strategy keeps a
+            # virtual trade and the rollover below would sell it the moment the blackout ends.
+            log.info("DCv2: entry signal inside weekend blackout â€” consumed, no trade")
+            self.strategy.force_flat()
             return
 
         # 4. Rollover: directional trade still open but the option is flat (it was
@@ -788,8 +796,9 @@ class DCv2Engine:
         atm_mine = next((p for p in positions if p["size"] > 0 and p is not mine
                          and ((atm_owned and p.get("symbol") == atm_owned)
                               or (atm_pid is not None and p.get("product_id") == atm_pid))), None)
+        sib = position_state.sibling_symbols(self.settings.sibling_state_files)
         foreign = sorted(p.get("symbol", "?") for p in positions
-                         if p is not mine and p is not atm_mine)
+                         if p is not mine and p is not atm_mine and p.get("symbol") not in sib)
         await self._set_foreign(foreign)
         self._foreign_candidate = None
         self._last_foreign_check = time.time()
@@ -908,7 +917,9 @@ class DCv2Engine:
             self.executor.tracked_product_id if self.executor.has_open_position else None,
             self.atm_executor.tracked_product_id if self.atm_executor.has_open_position else None,
         ) if pid is not None}
-        foreign = sorted(p.get("symbol", "?") for p in positions if p.get("product_id") not in own)
+        sib = position_state.sibling_symbols(self.settings.sibling_state_files)
+        foreign = sorted(p.get("symbol", "?") for p in positions
+                         if p.get("product_id") not in own and p.get("symbol") not in sib)
         if not foreign or set(foreign) <= set(self._foreign_symbols):
             self._foreign_candidate = None
             await self._set_foreign(foreign)        # lifting / shrinking applies at once
@@ -926,6 +937,8 @@ class DCv2Engine:
         if self._foreign_symbols:
             return True
         now = datetime.now(_IST)
+        if in_weekend_blackout(now, self.settings):
+            return True
         if now.weekday() in self.settings.skip_weekday_ints:
             return True
         if (self.settings.dcv2_no_entry_friday_evening

@@ -653,6 +653,18 @@ class Settings(BaseSettings):
     # State file for position ownership (prevents reconcile conflict when two bots share one account).
     # Each bot should have a DIFFERENT path. Empty = no state persistence (adopt any short on restart).
     state_file: str = ""
+    # Comma-separated state-file paths of OTHER bots sharing this same Delta account. Symbols those bots own
+    # are never treated as foreign/untracked and never adopted by this bot (see core/position_state.py).
+    # Empty (default) = unchanged behaviour (each bot on its own sub-account).
+    sibling_state_files: str = ""
+    # Premium band for the sold contract (mark price). Max 0 = off. When on, only contracts with
+    # min <= mark <= max are eligible; the one closest to target_premium wins, none eligible -> no trade.
+    option_premium_min: float = 0.0
+    option_premium_max: float = 0.0
+    # Weekly no-new-entry window (IST), e.g. Friday 17:30 -> Sunday 23:59. Off by default.
+    weekend_blackout: bool = False
+    weekend_blackout_start: str = "Fri 17:30"
+    weekend_blackout_end: str = "Sun 23:59"
 
     # --- Operational ---
     close_on_shutdown: bool = False
@@ -686,5 +698,12 @@ class Settings(BaseSettings):
 
 
 def load_settings() -> Settings:
-    """Load settings from environment / .env file."""
-    return Settings()
+    """Load settings from environment / .env file.
+
+    DELTABOT_ENV_FILE overrides which dotenv file is read; set it to an empty string to read none (used by
+    scripts/run_three_bots.py so a stray ./.env cannot leak another bot's settings into its children)."""
+    import os
+    env_file = os.environ.get("DELTABOT_ENV_FILE")
+    if env_file is None:
+        return Settings()
+    return Settings(_env_file=env_file or None)

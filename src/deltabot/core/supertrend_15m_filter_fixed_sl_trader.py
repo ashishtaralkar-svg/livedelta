@@ -105,6 +105,7 @@ from ..logging_setup import get_logger
 from ..models import Candle
 from ..strategy.supertrend_15m_filter_fixed_sl import Supertrend15mFilterFixedSlStrategy
 from . import position_state
+from .trading_window import in_weekend_blackout
 from .candle_aggregator import CandleAggregator
 from .options_executor import OptionsExecutor, OptionsMarginError
 
@@ -334,6 +335,11 @@ class Supertrend15mFilterFixedSlEngine:
         if (dec is not None and dec.has_entry and not self.executor.has_open_position
                 and not self._entries_blocked()):
             await self._open_entry(dec.entry_is_short, dec.sl_level, candle.close)
+        elif (dec is not None and dec.has_entry and not self.executor.has_open_position
+                and in_weekend_blackout(datetime.now(_IST), self.settings)):
+            # Consume the blocked signal so the strategy does not sit in a phantom trade over the weekend.
+            log.info("St15f: entry signal inside weekend blackout — consumed, no trade")
+            self.strategy.force_flat()
 
     # ------------------------------------------------------------------ #
     async def _selfheal_loop(self) -> None:
@@ -546,7 +552,8 @@ class Supertrend15mFilterFixedSlEngine:
                 log.error("St15f reconcile: fetch failed",
                           extra={"extra": {"error": str(exc), "attempt": attempt}})
                 positions = []
-            shorts = [p for p in positions if p["size"] < 0]
+            sib = position_state.sibling_symbols(self.settings.sibling_state_files)
+            shorts = [p for p in positions if p["size"] < 0 and p.get("symbol") not in sib]
             if shorts or not believe_owned:
                 break
             log.warning("St15f reconcile: expected a position but fetch is empty — retrying",
@@ -586,7 +593,8 @@ class Supertrend15mFilterFixedSlEngine:
 
     # ------------------------------------------------------------------ #
     def _entries_blocked(self) -> bool:
-        return datetime.now(_IST).weekday() in self.settings.skip_weekday_ints
+        now = datetime.now(_IST)
+        return now.weekday() in self.settings.skip_weekday_ints or in_weekend_blackout(now, self.settings)
 
     # ------------------------------------------------------------------ #
     # OPT-IN (st15f_eod_square_off) -- see module/config.py docstrings. Off

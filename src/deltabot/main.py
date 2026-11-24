@@ -19,6 +19,7 @@ from .core.revbreak_trader import RevBreakSellEngine
 from .core.supertrend_15m_filter_fixed_sl_trader import Supertrend15mFilterFixedSlEngine
 from .core.supertrend_sar_trader import SupertrendSarEngine
 from .core.supertrend_trader import SupertrendFixedSlEngine
+from .core.tcp_sell_trader import TCPSellEngine
 from .core.tcp_trader import TCPEngine
 from .core.weekly_strangle_hedge_trader import WeeklyStrangleHedgeEngine
 from .enums import NotifyEvent
@@ -49,6 +50,8 @@ async def run(settings: Settings) -> None:
         engine = DCv3Engine(settings, rest, notifier)
     elif settings.strategy == "tcp":
         engine = TCPEngine(settings, rest, notifier)
+    elif settings.strategy == "tcpsell":
+        engine = TCPSellEngine(settings, rest, notifier)
     elif settings.strategy == "ema21":
         engine = Ema21BreakdownEngine(settings, rest, notifier)
     elif settings.strategy == "supertrend":

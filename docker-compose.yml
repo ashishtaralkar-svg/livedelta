@@ -445,3 +445,29 @@ services:
         max-size: "20m"
         max-file: "5"
     stop_grace_period: 30s
+
+  # ONE container running dcv2 + st15f + tcpsell (TCP option-SELL, dc15) on ONE Delta account via
+  # scripts/run_three_bots.py: 5 lots each, premium band 1300-1500, never the same contract twice.
+  # Needs .env.account (API key/secret/region/symbol/telegram) plus .env.dcv2, .env.st15f, .env.tcpsell.
+  # STOP dcv2bot / st15fbot / any other container on this account first -- never run both.
+  #   docker compose up -d --build threebots
+  threebots:
+    build: .
+    image: deltabot:latest
+    container_name: threebots
+    restart: always
+    working_dir: /app
+    command: ["python", "scripts/run_three_bots.py", "--lots", "dcv2=5,st15f=5,tcp=5"]
+    volumes:
+      - ./state:/app/state
+      - ./scripts/run_three_bots.py:/app/scripts/run_three_bots.py:ro
+      - ./.env.account:/app/.env.account:ro
+      - ./.env.dcv2:/app/.env.dcv2:ro
+      - ./.env.st15f:/app/.env.st15f:ro
+      - ./.env.tcpsell:/app/.env.tcpsell:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    stop_grace_period: 40s
