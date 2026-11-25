@@ -206,7 +206,7 @@ class Supertrend15mFilterFixedSlEngine:
         )
         if self.settings.position_verify_seconds > 0:
             self._selfheal_task = asyncio.create_task(self._selfheal_loop())
-        if self.settings.st15f_eod_square_off:
+        if self.settings.st15f_eod_square_off or self.settings.st15f_daily_rollover:
             self._sq_off_task = asyncio.create_task(self._square_off_scheduler())
         log.info("Supertrend15mFilterFixedSlEngine: starting live (SELL side)")
         await self.ws.run()
@@ -628,10 +628,13 @@ class Supertrend15mFilterFixedSlEngine:
             self.strategy.force_flat()
             await self._maybe_recompute_compounded_lots()
             return
+        rollover = self.settings.st15f_daily_rollover
+        roll_is_short: bool | None = None
         self._closing = True
         try:
             contract = self.executor.tracked_symbol
             lots = self.executor.tracked_size   # captured BEFORE close_option() clears tracked state
+            roll_is_short = self._current_is_short
             try:
                 fill = await self.executor.close_option()
             except Exception as exc:  # noqa: BLE001
@@ -645,12 +648,24 @@ class Supertrend15mFilterFixedSlEngine:
             gross = self._pnl(entry_prem, fill, lots)
             self._entry_premium = self._current_is_short = None
             await self.notifier.notify(
-                NotifyEvent.EXIT, reason="EOD", contract=contract or "?",
+                NotifyEvent.EXIT, reason="ROLLOVER" if rollover else "EOD", contract=contract or "?",
                 entry_premium=entry_prem, exit_premium=fill, pnl=round(gross, 2), size=lots,
                 side="sell",
             )
         finally:
             self._closing = False
+        if rollover and roll_is_short is not None and self.strategy.in_position:
+            # Trade still alive (strategy kept its SL): re-sell the same direction on the next expiry,
+            # unless a new entry would fall in the weekend blackout / a skipped weekday.
+            from datetime import timedelta as _td
+            later = datetime.now(_IST) + _td(minutes=5)
+            if in_weekend_blackout(later, self.settings) or self._entries_blocked():
+                log.info("St15f: rollover skipped (weekend blackout / skip day) — flat")
+            else:
+                log.info("St15f: rollover — re-selling the still-open trade on the next expiry")
+                await self._open_entry(roll_is_short, None, 0.0)
+                await self._maybe_recompute_compounded_lots()
+                return
         self.strategy.force_flat()
         # "at every day close check deposit and update lots" -- checked here,
         # AFTER the close above realizes today's last trade (if any) into the

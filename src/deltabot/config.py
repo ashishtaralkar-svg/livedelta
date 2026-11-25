@@ -499,6 +499,11 @@ class Settings(BaseSettings):
     # st15f_max_lots -- "at every $3 capital take 1 lot" / "once we have $30
     # profit increase lot by 10" (both describe the same $3-per-lot ratio).
     #
+    # Daily rollover (DCv2-style): at square_off_hour:square_off_minute IST close the open option and, if the
+    # trade is still alive (SL/target not hit) and a new entry is allowed (weekend blackout / skip weekdays),
+    # immediately re-sell the SAME direction on the next expiry. The target is re-based on the new fill.
+    # Without this a position rides into the 17:30 settlement and is only noticed by self-heal.
+    st15f_daily_rollover: bool = False
     # Recomputed FRESH right before every entry attempt (updated 2026-09-17,
     # on request after a real incident): a manual trade outside the bot ate
     # into the account balance mid-day; the balance was then only ever

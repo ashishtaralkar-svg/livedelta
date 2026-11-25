@@ -45,7 +45,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 BOTS = {
     "dcv2": {"env_file": ".env.dcv2", "strategy": "dcv2", "label": "DCv2", "state": "state/dcv2_pos.json", "extra": {}},
-    "st15f": {"env_file": ".env.st15f", "strategy": "st15f", "label": "ST15F", "state": "state/st15f_pos.json", "extra": {}},
+    "st15f": {"env_file": ".env.st15f", "strategy": "st15f", "label": "ST15F", "state": "state/st15f_pos.json",
+              "extra": {"DELTA_ST15F_DAILY_ROLLOVER": "true", "DELTA_SQUARE_OFF_HOUR": "17", "DELTA_SQUARE_OFF_MINUTE": "26"}},
     "tcp": {"env_file": ".env.tcpsell", "strategy": "tcpsell", "label": "TCP", "state": "state/tcp_pos.json",
             "extra": {"DELTA_DCV2_DC_PERIOD": "15", "DELTA_OPTION_SIDE": "sell", "DELTA_TARGET_PREMIUM": "1400",
                       "DELTA_TAKE_PROFIT_PCT": "70"}},
