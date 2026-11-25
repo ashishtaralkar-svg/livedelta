@@ -123,7 +123,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--account-env", default=".env.account")
     p.add_argument("--only", default="dcv2,st15f,tcp", help="comma list of bots to start")
-    p.add_argument("--lots", default="dcv2=5,st15f=5,tcp=5", help="per-bot lots (overrides DELTA_OPTION_CONTRACTS)")
+    p.add_argument("--lots", default="dcv2=50,st15f=50,tcp=50", help="per-bot lots (overrides DELTA_OPTION_CONTRACTS)")
     p.add_argument("--premium-band", default="1300-1500", help="eligible premium range for every bot (min-max)")
     p.add_argument("--dry-run", action="store_true", help="print each bot's resolved settings and exit")
     args = p.parse_args()
