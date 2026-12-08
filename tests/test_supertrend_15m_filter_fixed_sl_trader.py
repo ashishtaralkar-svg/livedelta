@@ -30,12 +30,16 @@ class FakeExecutor:
         self.tracked_size: int = 0
         self.underlying = "BTC"
         self.is_buy_side = False
+        self.mark_for_tp = None   # wired to FakeRest's mark by the engine fixture below
         self.last_leverage_ok: bool | None = None
         self.open_calls: list[tuple[int, float]] = []
         self.close_calls = 0
         self._open_result: tuple[float | None, str | None] = (100.0, "C-BTC-64000-070726")
         self._open_size = 25
         self._close_result: float | None = 30.0   # decayed from 100 -> 30
+
+    async def current_price(self, symbol, mark=None, max_age_sec=120):
+        return self.mark_for_tp() if callable(self.mark_for_tp) else self.mark_for_tp
 
     async def open_option_by_premium(self, signal_dir: int, target_premium: float):
         self.open_calls.append((signal_dir, target_premium))
@@ -93,6 +97,7 @@ def _make_engine(**kw) -> Supertrend15mFilterFixedSlEngine:
     settings = Settings(_env_file=None, **base)
     engine = Supertrend15mFilterFixedSlEngine(settings, rest=FakeRest(), notifier=AsyncMock())
     engine.executor = FakeExecutor()
+    engine.executor.mark_for_tp = lambda: engine.rest.get_mark_price("x")
     return engine
 
 

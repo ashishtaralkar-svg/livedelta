@@ -389,7 +389,7 @@ class DCv2Engine:
             mark = None
             if symbol:
                 try:
-                    mark = await asyncio.to_thread(self.rest.get_mark_price, symbol)
+                    mark = await self.executor.current_price(symbol)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("DCv2: get_mark_price failed", extra={"extra": {"error": str(exc)}})
             if mark is not None and mark <= self._tp_price:
@@ -445,7 +445,7 @@ class DCv2Engine:
             if not symbol:
                 continue
             try:
-                mark = await asyncio.to_thread(self.rest.get_mark_price, symbol)
+                mark = await self.executor.current_price(symbol)
             except Exception as exc:  # noqa: BLE001
                 log.warning("DCv2: TP-poll mark fetch failed", extra={"extra": {"error": str(exc)}})
                 continue

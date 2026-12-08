@@ -260,7 +260,7 @@ class TCPEngine:
             mark = None
             if symbol:
                 try:
-                    mark = await asyncio.to_thread(self.rest.get_mark_price, symbol)
+                    mark = await self.executor.current_price(symbol)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("TCP: get_mark_price failed", extra={"extra": {"error": str(exc)}})
             if mark is not None and mark >= self._tp_price:
@@ -300,7 +300,7 @@ class TCPEngine:
             if not symbol:
                 continue
             try:
-                mark = await asyncio.to_thread(self.rest.get_mark_price, symbol)
+                mark = await self.executor.current_price(symbol)
             except Exception as exc:  # noqa: BLE001
                 log.warning("TCP: TP-poll mark fetch failed", extra={"extra": {"error": str(exc)}})
                 continue

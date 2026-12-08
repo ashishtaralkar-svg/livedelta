@@ -239,6 +239,20 @@ async def test_check_target_sl_closes_both_legs_on_combined_sl_hit() -> None:
     assert all(c.kwargs.get("reason") == "SL" for c in exits)
 
 
+async def test_trailing_sl_follows_lowest_combined_premium() -> None:
+    engine = _make_engine(strangle9pm_sl_pct=100.0, strangle9pm_target_pct=90.0, strangle9pm_sl_trail=True)
+    await _open_strangle(engine, ce_entry=100.0, pe_entry=100.0)   # entry 200 -> initial SL 400
+    engine.rest._marks = {"C-BTC-64000-070826": 50.0, "P-BTC-59200-070826": 50.0}   # combined 100
+    await engine._check_target_sl()
+    assert engine.executor_ce.close_calls == 0
+    assert engine.min_combined == 100.0
+    engine.rest._marks = {"C-BTC-64000-070826": 110.0, "P-BTC-59200-070826": 95.0}   # 205 >= 2x100
+    await engine._check_target_sl()
+    assert engine.executor_ce.close_calls == 1
+    exits = _entry_calls(engine.notifier, NotifyEvent.EXIT)
+    assert all(c.kwargs.get("reason") == "SL" for c in exits)
+
+
 async def test_check_target_sl_no_op_when_neither_threshold_crossed() -> None:
     engine = _make_engine()
     await _open_strangle(engine, ce_entry=100.0, pe_entry=100.0)

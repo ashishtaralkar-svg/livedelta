@@ -95,6 +95,7 @@ class DailyStrangle9pmEngine:
         self.entry_premium_pe: float | None = None
         self.entry_in_progress = False
         self.closing = False
+        self.min_combined: float | None = None   # lowest combined premium since entry (trailing SL)
 
         self._entry_task: asyncio.Task | None = None
         self._fallback_task: asyncio.Task | None = None
@@ -248,6 +249,7 @@ class DailyStrangle9pmEngine:
 
             self.entry_premium_ce = ce_fill
             self.entry_premium_pe = pe_fill
+            self.min_combined = ce_fill + pe_fill
             if self.state_file_ce:
                 position_state.save(
                     self.state_file_ce, symbol=ce_symbol or "",
@@ -361,7 +363,14 @@ class DailyStrangle9pmEngine:
         combined = ce_price + pe_price
         entry = self.combined_entry_premium
         target_level = entry * (1 - self.settings.strangle9pm_target_pct / 100.0)
-        sl_level = entry * (1 + self.settings.strangle9pm_sl_pct / 100.0)
+        sl_base = entry
+        if self.settings.strangle9pm_sl_trail:
+            # Trailing SL: base is the lowest combined premium seen so far
+            # (this check uses the PRIOR low; the new low applies next poll).
+            prior_low = self.min_combined if self.min_combined is not None else entry
+            sl_base = min(entry, prior_low)
+            self.min_combined = min(sl_base, combined)
+        sl_level = sl_base * (1 + self.settings.strangle9pm_sl_pct / 100.0)
         if combined <= target_level:
             await self._close_strangle("TARGET")
         elif combined >= sl_level:
@@ -424,6 +433,7 @@ class DailyStrangle9pmEngine:
                        if (entry_pe is not None and pe_fill is not None) else 0.0)
             self.entry_premium_ce = None
             self.entry_premium_pe = None
+            self.min_combined = None
 
             log.info("Strangle9pm exit", extra={"extra": {
                 "reason": reason, "ce_symbol": ce_symbol, "pe_symbol": pe_symbol,

@@ -150,6 +150,34 @@ class OptionsExecutor:
         if claims and symbol:
             position_state.release_symbol(claims, symbol, self._settings.state_file)
 
+    async def current_price(self, symbol: str, mark: float | None = None, max_age_sec: int = 120) -> float | None:
+        """Price used for strike ranking and take-profit checks. Mark price by default; with
+        ``option_use_trade_price`` the close of the last 1-minute trade candle (backtest data), falling back
+        to mark if the contract has not traded within ``max_age_sec`` or the fetch fails."""
+        if not self._settings.option_use_trade_price:
+            if mark is not None:
+                return mark
+            try:
+                return await asyncio.to_thread(self._rest.get_mark_price, symbol)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("mark price fetch failed", extra={"extra": {"symbol": symbol, "error": str(exc)}})
+                return None
+        now = int(time.time())
+        try:
+            hist = await asyncio.to_thread(self._rest.get_candles, symbol, "1m", now - max_age_sec, now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("trade-candle fetch failed — using mark", extra={"extra": {"symbol": symbol, "error": str(exc)}})
+            hist = None
+        if hist and now - hist[-1].start_time <= max_age_sec:
+            return hist[-1].close
+        if mark is not None:
+            return mark
+        try:
+            return await asyncio.to_thread(self._rest.get_mark_price, symbol)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("mark price fetch failed", extra={"extra": {"symbol": symbol, "error": str(exc)}})
+            return None
+
     async def select_by_premium(
         self, signal_dir: int, target_premium: float
     ) -> dict | None:
@@ -191,7 +219,14 @@ class OptionsExecutor:
             log.warning("No eligible contract (premium band / sibling-held)",
                         extra={"extra": {"band": [lo, hi], "sibling_symbols": sorted(sib)}})
             return None
-        ordered = sorted(candidates, key=lambda c: abs(c["mark_price"] - target_premium))
+        if self._settings.option_use_trade_price:
+            # Rank by last-trade price like the backtest. Only the closest few by mark are looked up (bounded
+            # latency); the premium band above stays on mark price.
+            shortlist = sorted(candidates, key=lambda c: abs(c["mark_price"] - target_premium))[:10]
+            prices = await asyncio.gather(*(self.current_price(c["symbol"], c["mark_price"]) for c in shortlist))
+            ordered = [c for c, _ in sorted(zip(shortlist, prices), key=lambda cp: abs(cp[1] - target_premium))]
+        else:
+            ordered = sorted(candidates, key=lambda c: abs(c["mark_price"] - target_premium))
         claims = self._claims_dir()
         best = None
         for c in ordered:

@@ -383,3 +383,17 @@ async def test_fill_without_average_price_uses_position_entry() -> None:
     ex = OptionsExecutor(rest, _settings())
     fill, _ = await ex.open_option_by_premium(SignalDir.LONG.value, 900.0)
     assert fill == 897.5 and ex.has_open_position
+
+
+async def test_current_price_uses_trade_candle_when_enabled_else_mark() -> None:
+    from types import SimpleNamespace
+    now = int(time.time())
+    rest = MagicMock()
+    rest.get_candles = MagicMock(return_value=[SimpleNamespace(start_time=now - 30, close=1161.0)])
+    rest.get_mark_price = MagicMock(return_value=1502.0)
+    on = OptionsExecutor(rest, Settings(_env_file=None, option_use_trade_price=True))
+    off = OptionsExecutor(rest, Settings(_env_file=None))
+    assert await on.current_price("P-BTC-46800-071226") == 1161.0
+    assert await off.current_price("P-BTC-46800-071226") == 1502.0
+    rest.get_candles = MagicMock(return_value=[SimpleNamespace(start_time=now - 900, close=1161.0)])
+    assert await on.current_price("P-BTC-46800-071226") == 1502.0   # stale trade -> mark

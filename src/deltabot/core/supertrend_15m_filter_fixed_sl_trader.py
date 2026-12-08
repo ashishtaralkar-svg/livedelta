@@ -323,7 +323,7 @@ class Supertrend15mFilterFixedSlEngine:
             mark = None
             if symbol:
                 try:
-                    mark = await asyncio.to_thread(self.rest.get_mark_price, symbol)
+                    mark = await self.executor.current_price(symbol)
                 except Exception as exc:  # noqa: BLE001
                     log.warning("St15f: get_mark_price failed", extra={"extra": {"error": str(exc)}})
             if (mark is not None and self._entry_premium is not None

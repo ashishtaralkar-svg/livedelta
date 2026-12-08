@@ -573,6 +573,10 @@ class Settings(BaseSettings):
     strangle9pm_otm_pct: float = 2.0
     strangle9pm_target_pct: float = 70.0   # REDUCTION convention, combined premium.
     strangle9pm_sl_pct: float = 50.0       # RISE convention, combined premium.
+    # Trailing SL: when True the SL level is the LOWEST combined premium seen
+    # since entry x (1 + sl_pct/100), instead of entry x (1 + sl_pct/100).
+    # With sl_pct=100: entry 200 -> SL 400; if combined melts to 100 -> SL 200.
+    strangle9pm_sl_trail: bool = False
     # On/off switch for the combined target/SL poll loop -- any value > 0
     # enables it (the actual check interval is now fixed at 60s internally,
     # updated 2026-09-29 to match the backtest's own once-per-closed-1m-
@@ -666,6 +670,10 @@ class Settings(BaseSettings):
     # min <= mark <= max are eligible; the one closest to target_premium wins, none eligible -> no trade.
     option_premium_min: float = 0.0
     option_premium_max: float = 0.0
+    # Price source for strike selection and take-profit checks of option-SELL bots. False (default) = exchange
+    # MARK price. True = last closed 1-minute TRADE candle (the price the backtests use), falling back to mark when
+    # the contract has not traded within ~2 minutes. Fills are still real market fills either way.
+    option_use_trade_price: bool = False
     # Weekly no-new-entry window (IST), e.g. Friday 17:30 -> Sunday 23:59. Off by default.
     weekend_blackout: bool = False
     weekend_blackout_start: str = "Fri 17:30"
